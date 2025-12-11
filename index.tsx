@@ -75,39 +75,48 @@ class MeteorSystem {
     constructor(scene: THREE.Scene) {
         this.scene = scene;
         this.material = new THREE.LineBasicMaterial({
-            color: 0xffffff,
+            vertexColors: true, // Key for gradient tail
+            blending: THREE.AdditiveBlending, // Key for glowing overlap
             transparent: true,
             opacity: 0.8
         });
         this.geometry = new THREE.BufferGeometry();
-        // A meteor is a simple line
-        const positions = new Float32Array(6); // 2 points * 3 coords
+        const positions = new Float32Array(6); 
         this.geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        
+        // Setup Vertex Colors: Tail (Black/Invisible) -> Head (White)
+        // With AdditiveBlending, Black = Transparent
+        const colors = new Float32Array([
+            0, 0, 0, // Tail Color
+            1, 1, 1  // Head Color
+        ]);
+        this.geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     }
 
     spawn() {
-        const x = (Math.random() - 0.5) * 100;
-        const y = 40 + Math.random() * 20;
-        const z = (Math.random() - 0.5) * 50 - 20;
+        const x = (Math.random() - 0.5) * 120;
+        const y = 50 + Math.random() * 30;
+        const z = (Math.random() - 0.5) * 80 - 20;
         
-        const speed = 1.5 + Math.random();
-        const length = 5 + Math.random() * 5;
+        // Much slower speed for a majestic look
+        const speed = 0.4 + Math.random() * 0.4;
         
-        // Direction: down and slightly sideways
+        // Longer tail to make it look like a streak
+        const length = 15 + Math.random() * 10;
+        
         const velocity = new THREE.Vector3((Math.random()-0.5), -1, (Math.random()-0.5)).normalize().multiplyScalar(speed);
 
-        const line = new THREE.Line(this.geometry.clone(), this.material.clone());
+        const line = new THREE.Line(this.geometry.clone(), this.material);
         line.position.set(x,y,z);
         
-        // Orient line to velocity
         const target = new THREE.Vector3().addVectors(line.position, velocity);
         line.lookAt(target);
 
-        // Set vertices
         const posAttr = line.geometry.attributes.position as THREE.BufferAttribute;
-        // Tail (0,0,0) -> Head (0,0,-length) in local space
-        posAttr.setXYZ(0, 0, 0, 0);
-        posAttr.setXYZ(1, 0, 0, length); // Local Z forward
+        // 0: Tail, 1: Head
+        // We draw the line along local Z.
+        posAttr.setXYZ(0, 0, 0, -length); // Tail lags behind
+        posAttr.setXYZ(1, 0, 0, 0);      // Head is at pivot
         posAttr.needsUpdate = true;
 
         this.scene.add(line);
@@ -115,20 +124,22 @@ class MeteorSystem {
     }
 
     update() {
-        if (STATE.meteorsEnabled && Math.random() < 0.05) {
+        if (STATE.meteorsEnabled && Math.random() < 0.03) {
             this.spawn();
         }
 
         for (let i = this.meteors.length - 1; i >= 0; i--) {
             const m = this.meteors[i];
             m.mesh.position.add(m.velocity);
-            m.life -= 0.015;
+            
+            // Fade out
+            m.life -= 0.008; // Slower fade for longer visibility
             m.mesh.material.opacity = m.life;
+            m.mesh.scale.setScalar(m.life); // Shrink slightly as it dies
 
             if (m.life <= 0) {
                 this.scene.remove(m.mesh);
                 m.mesh.geometry.dispose();
-                m.mesh.material.dispose();
                 this.meteors.splice(i, 1);
             }
         }
@@ -141,7 +152,6 @@ class FireworkSystem {
     scene: THREE.Scene;
     rocketGeo: THREE.BoxGeometry;
     rocketMat: THREE.MeshBasicMaterial;
-    particleGeo: THREE.BufferGeometry;
     particleMat: THREE.PointsMaterial;
 
     constructor(scene: THREE.Scene) {
@@ -149,71 +159,101 @@ class FireworkSystem {
         this.rocketGeo = new THREE.BoxGeometry(0.2, 0.5, 0.2);
         this.rocketMat = new THREE.MeshBasicMaterial({ color: 0xffff00 });
         
-        this.particleGeo = new THREE.BufferGeometry();
         this.particleMat = new THREE.PointsMaterial({
-            size: 0.4,
+            size: 0.6, // Slightly larger particles
             vertexColors: true,
             transparent: true,
-            blending: THREE.AdditiveBlending
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
         });
     }
 
     spawnRocket() {
-        const x = (Math.random() - 0.5) * 40;
-        const z = (Math.random() - 0.5) * 40 - 10;
+        const x = (Math.random() - 0.5) * 60;
+        const z = (Math.random() - 0.5) * 60 - 10;
         
         const rocket = new THREE.Mesh(this.rocketGeo, this.rocketMat);
         rocket.position.set(x, -20, z);
         
-        const targetH = 10 + Math.random() * 20;
+        const targetH = 15 + Math.random() * 25;
         
         this.scene.add(rocket);
+        // Slower ascent
+        const speed = 0.5 + Math.random() * 0.3;
+        
         this.rockets.push({ 
             mesh: rocket, 
-            vel: new THREE.Vector3(0, 0.8 + Math.random() * 0.4, 0),
+            vel: new THREE.Vector3(0, speed, 0),
             targetH: targetH,
             color: new THREE.Color().setHSL(Math.random(), 1, 0.6)
         });
     }
 
     explode(pos: THREE.Vector3, color: THREE.Color) {
-        const pCount = 80;
+        const type = Math.floor(Math.random() * 3); // 0: Sphere, 1: Ring, 2: Willow/Rain
+        const pCount = 100 + Math.floor(Math.random() * 80);
         const positions = [];
         const colors = [];
         const velocities = [];
+        
+        // Base color variation
+        const hsl = { h: 0, s: 0, l: 0 };
+        color.getHSL(hsl);
 
         for(let i=0; i<pCount; i++) {
             positions.push(pos.x, pos.y, pos.z);
-            colors.push(color.r, color.g, color.b);
             
-            const theta = Math.random() * Math.PI * 2;
-            const phi = Math.random() * Math.PI;
-            const speed = 0.2 + Math.random() * 0.3;
+            // Glittery color variation
+            const c = new THREE.Color().setHSL(hsl.h + (Math.random()-0.5)*0.15, 1.0, 0.5 + Math.random()*0.3);
+            colors.push(c.r, c.g, c.b);
             
-            velocities.push({
-                x: Math.sin(phi) * Math.cos(theta) * speed,
-                y: Math.sin(phi) * Math.sin(theta) * speed,
-                z: Math.cos(phi) * speed
-            });
+            let vx, vy, vz;
+            // Explosion speed (slower than before)
+            const speed = 0.2 + Math.random() * 0.3; 
+
+            if (type === 0) {
+                // Sphere
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.acos(2 * Math.random() - 1);
+                vx = Math.sin(phi) * Math.cos(theta) * speed;
+                vy = Math.sin(phi) * Math.sin(theta) * speed;
+                vz = Math.cos(phi) * speed;
+            } else if (type === 1) {
+                // Ring (Saturn)
+                const theta = Math.random() * Math.PI * 2;
+                // Mostly horizontal
+                vx = Math.cos(theta) * speed;
+                vz = Math.sin(theta) * speed;
+                vy = (Math.random() - 0.5) * 0.05; // Flattened
+            } else {
+                // Willow (falling streams)
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.random() * Math.PI; 
+                vx = Math.sin(phi) * Math.cos(theta) * speed * 0.5; // Tighter spread
+                vz = Math.sin(phi) * Math.sin(theta) * speed * 0.5;
+                vy = Math.cos(phi) * speed * 0.5 + 0.2; // Bias upwards initially
+            }
+
+            velocities.push({x: vx, y: vy, z: vz});
         }
 
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
         geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
         
-        const points = new THREE.Points(geo, this.particleMat.clone());
+        const points = new THREE.Points(geo, this.particleMat);
         this.scene.add(points);
         
         this.particles.push({
             mesh: points,
             velocities: velocities,
             life: 1.0,
-            originalPos: positions
+            type: type
         });
     }
 
     update() {
-        if (STATE.fireworksEnabled && Math.random() < 0.02) {
+        if (STATE.fireworksEnabled && Math.random() < 0.015) {
             this.spawnRocket();
         }
 
@@ -233,12 +273,23 @@ class FireworkSystem {
             const p = this.particles[i];
             const positions = p.mesh.geometry.attributes.position.array;
             
-            p.life -= 0.02;
+            // Slower decay for "Willow" type
+            const decay = p.type === 2 ? 0.01 : 0.015;
+            p.life -= decay;
             p.mesh.material.opacity = p.life;
 
             for(let k=0; k<p.velocities.length; k++) {
                 const vel = p.velocities[k];
-                vel.y -= 0.01; // Gravity
+                
+                // --- Physics: Air Resistance (Drag) ---
+                // This is key for the "floaty" look. 
+                // Particles start fast but slow down quickly.
+                vel.x *= 0.96;
+                vel.y *= 0.96;
+                vel.z *= 0.96;
+
+                // --- Physics: Gravity ---
+                vel.y -= 0.005; 
                 
                 positions[k*3] += vel.x;
                 positions[k*3+1] += vel.y;
