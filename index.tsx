@@ -175,11 +175,12 @@ class FireworkSystem {
         const rocket = new THREE.Mesh(this.rocketGeo, this.rocketMat);
         rocket.position.set(x, -20, z);
         
-        const targetH = 15 + Math.random() * 25;
+        // Lower height: Camera Y=2, so 12-22 is roughly mid-upper screen
+        const targetH = 12 + Math.random() * 10;
         
         this.scene.add(rocket);
-        // Slower ascent
-        const speed = 0.5 + Math.random() * 0.3;
+        // Slower ascent speed
+        const speed = 0.3 + Math.random() * 0.2;
         
         this.rockets.push({ 
             mesh: rocket, 
@@ -208,8 +209,8 @@ class FireworkSystem {
             colors.push(c.r, c.g, c.b);
             
             let vx, vy, vz;
-            // Explosion speed (slower than before)
-            const speed = 0.2 + Math.random() * 0.3; 
+            // Explosion speed (Much slower)
+            const speed = 0.1 + Math.random() * 0.15;
 
             if (type === 0) {
                 // Sphere
@@ -231,7 +232,7 @@ class FireworkSystem {
                 const phi = Math.random() * Math.PI; 
                 vx = Math.sin(phi) * Math.cos(theta) * speed * 0.5; // Tighter spread
                 vz = Math.sin(phi) * Math.sin(theta) * speed * 0.5;
-                vy = Math.cos(phi) * speed * 0.5 + 0.2; // Bias upwards initially
+                vy = Math.cos(phi) * speed * 0.5 + 0.1; // Bias upwards initially
             }
 
             velocities.push({x: vx, y: vy, z: vz});
@@ -288,8 +289,8 @@ class FireworkSystem {
                 vel.y *= 0.96;
                 vel.z *= 0.96;
 
-                // --- Physics: Gravity ---
-                vel.y -= 0.005; 
+                // --- Physics: Gravity (Reduced for floaty effect) ---
+                vel.y -= 0.003; 
                 
                 positions[k*3] += vel.x;
                 positions[k*3+1] += vel.y;
@@ -723,8 +724,28 @@ class ChristmasApp {
         // Play success sound
         this.audioManager.playUploadSound();
 
+        // Calculate dimensions to preserve aspect ratio
+        let width = 3;
+        let height = 2.25; // Default 4:3
+        
+        if (texture.image) {
+            const img = texture.image as any;
+            const aspect = img.width / img.height;
+            const maxDimension = 3.5;
+            
+            if (aspect >= 1) {
+                // Landscape
+                width = maxDimension;
+                height = maxDimension / aspect;
+            } else {
+                // Portrait
+                height = maxDimension;
+                width = maxDimension * aspect;
+            }
+        }
+
         // Create Photo Frame
-        const frameGeo = new THREE.BoxGeometry(3, 2.2, 0.2); // Aspect ratio approx 4:3
+        const frameGeo = new THREE.BoxGeometry(width, height, 0.2); 
         const frameMat = new THREE.MeshStandardMaterial({ color: CONFIG.colors.gold, roughness: 0.4 });
         
         // Photo Material
@@ -736,7 +757,9 @@ class ChristmasApp {
 
         // --- Structured Spiral Distribution Logic with Collision Avoidance ---
         
-        const minDist = 3.5; // Minimum distance between photo centers
+        const sizeRadius = Math.sqrt(width*width + height*height) / 2;
+        const minDist = sizeRadius * 2.2; // Spacing based on size
+        
         let validPosition = false;
         let attempts = 0;
         let treePos = new THREE.Vector3();
@@ -1045,6 +1068,15 @@ class ChristmasApp {
                         reader.readAsDataURL(file);
                     });
                 }
+            });
+        }
+
+        // Brightness Slider Logic
+        const brightnessSlider = document.getElementById('brightnessSlider');
+        if (brightnessSlider) {
+            brightnessSlider.addEventListener('input', (e: any) => {
+                const val = parseFloat(e.target.value);
+                this.renderer.toneMappingExposure = val;
             });
         }
     }
